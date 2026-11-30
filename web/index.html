@@ -956,9 +956,11 @@ function drawSnowman(now, narrow) {
   }
 
   // Head: big and round, sitting on the body (with the hat on top)
-  const neckX = h.x * 0.5;
+  // Leaning in toward people below, the head drops a little and grows; the scarf
+  // goes along with it so it never rides up over the mouth.
+  const headDy = h.y * 0.45 + (h.zoom - 1) * 0.25 - (squash - 1) * 0.5;
   ctx.save();
-  ctx.translate(h.x, -0.74 + h.y * 0.8 - (squash - 1) * 0.5);
+  ctx.translate(h.x, -0.74 + headDy);
   ctx.rotate(h.tilt);
   ctx.scale(h.zoom, h.zoom);
   const head = new Path2D(); head.ellipse(0, 0, 0.29, 0.245, 0, 0, Math.PI * 2);
@@ -1022,7 +1024,7 @@ function drawSnowman(now, narrow) {
 
   // Red scarf around the neck, its tail hanging down one side and swinging
   ctx.save();
-  ctx.translate(neckX, -(squash - 1) * 0.5);
+  ctx.translate(h.x * 0.8, headDy);
   ctx.save();
   ctx.translate(0.13, -0.46);
   ctx.rotate(0.06 + sm.sway * 0.5);
