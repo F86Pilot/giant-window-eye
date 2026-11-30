@@ -11,6 +11,7 @@ Then open:
   http://localhost:8080/debug       camera view with detection boxes
 """
 import asyncio
+import ctypes
 import json
 import os
 import re
@@ -57,6 +58,16 @@ BIKE_MEMORY = 1.5       # seconds a "this person is on a bike" sighting stays tr
 # muxers) refuse those; renumbering both outputs the same way keeps every frame and keeps them in step.
 RETIME = "setpts=if(gt(FRAME_RATE\\,5)*lt(FRAME_RATE\\,61)\\,N/FRAME_RATE\\,N/20)/TB"   # steady timeline (20 fps if the camera's rate is unknown)
 PHOTO_KEEP = 30         # how many recent full-size camera pictures to keep for the voice's photos
+# The Apple GPU's per-frame bookkeeping (Metal "command buffers") is handed to an autorelease pool, and a
+# Python thread has none that ever empties, so the detection thread kept every one (over a gigabyte a day).
+# Opening a fresh pool for each frame and emptying it at the next lets macOS free them.
+if DEVICE == "mps":
+    _objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+    _objc.objc_autoreleasePoolPush.restype = ctypes.c_void_p
+    _objc.objc_autoreleasePoolPop.argtypes = [ctypes.c_void_p]
+    gpu_pool_start, gpu_pool_end = _objc.objc_autoreleasePoolPush, _objc.objc_autoreleasePoolPop
+else:
+    gpu_pool_start, gpu_pool_end = (lambda: None), (lambda pool: None)
 DATA_DIR = os.environ.get("DATA_DIR", os.path.join(HERE, "data"))  # saved calibration lives here
 
 # ---- Shared state between the camera thread and the web server ------------
@@ -118,6 +129,9 @@ class LatestFrame:
         # "-fps_mode passthrough": exactly one picture out per frame in, so the two outputs stay in step.
         photo_r, photo_w = os.pipe()
         transport = ["-rtsp_transport", "tcp", "-timeout", "5000000"] if str(self.source).startswith("rtsp") else []
+        if str(self.source).startswith("rtsps"):
+            # The Wyze signs its own certificate; newer ffmpeg (9.1 here) checks certificates by default and refuses it.
+            transport += ["-tls_verify", "0"]
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error"] + transport + [
                "-fflags", "nobuffer", "-flags", "low_delay",
                "-i", self.source, "-map", "0:v", "-an", "-fps_mode", "passthrough", "-vf", f"scale={w}:{h},{RETIME}",
@@ -284,7 +298,11 @@ def _detect_loop(model, camera):
     following = None        # ID number of the person the eye is locked onto
     following_seen = 0      # last time that person was seen
     last_target = None
+    pool = None
     while True:
+        if pool is not None:
+            gpu_pool_end(pool)    # frees the last frame's GPU bookkeeping (see gpu_pool_start)
+        pool = gpu_pool_start()
         frame = camera.get()
         if frame is None:
             time.sleep(0.01)
