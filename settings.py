@@ -12,7 +12,7 @@ import os
 
 # Who's in the window. Each setting can say which characters it applies to
 # ("only"); the phone page hides it for the others. No "only" = all of them.
-CHARACTERS = [["eye", "Giant eye"], ["sauron", "Eye of Sauron"], ["turkey", "Turkey"]]
+CHARACTERS = [["eye", "Giant eye"], ["sauron", "Eye of Sauron"], ["turkey", "Turkey"], ["snowman", "Snowman"]]
 EYES = ["eye", "sauron"]
 
 # kind "range": a slider. kind "toggle": an on/off switch. kind "choice": one of "options".
@@ -36,6 +36,12 @@ SCHEMA = [
      "min": 0.3, "max": 1.1, "step": 0.01, "help": "How far below the center it stands. 1 = the bottom of the circle."},
     {"key": "turkeyWalk", "group": "Look", "label": "How far it walks", "kind": "range", "only": ["turkey"],
      "min": 0, "max": 0.35, "step": 0.01, "help": "How far left and right of center it may wander. 0 = stays put."},
+    {"key": "snowmanSize", "group": "Look", "label": "Snowman size", "kind": "range", "only": ["snowman"],
+     "min": 0.8, "max": 2.2, "step": 0.05, "help": "1 = fits inside the circle. Bigger gets cropped by the window, like it's pressed up close."},
+    {"key": "snowmanFeet", "group": "Look", "label": "Where it stands", "kind": "range", "only": ["snowman"],
+     "min": 0.3, "max": 1.1, "step": 0.01, "help": "How far below the center the snow it stands on is. 1 = the bottom of the circle."},
+    {"key": "snowmanWalk", "group": "Look", "label": "How far it hops", "kind": "range", "only": ["snowman"],
+     "min": 0, "max": 0.35, "step": 0.01, "help": "How far left and right of center it may hop. 0 = stays put."},
     {"key": "irisSize", "group": "Look", "label": "Iris size", "kind": "range", "only": EYES,
      "min": 0.25, "max": 0.6, "step": 0.01},
     {"key": "pupilSize", "group": "Look", "label": "Pupil size", "kind": "range", "only": EYES,
@@ -60,7 +66,7 @@ SCHEMA = [
     {"key": "smoothing", "group": "Movement", "label": "Follow speed", "kind": "range", "min": 1, "max": 15, "step": 0.5,
      "help": "Higher = snappier when following a person."},
     {"key": "idleAfterSec", "group": "Movement", "label": "Seconds before looking around", "kind": "range",
-     "min": 0.5, "max": 10, "step": 0.5, "help": "After nobody is seen this long, it starts looking around (the turkey also wanders and pecks)."},
+     "min": 0.5, "max": 10, "step": 0.5, "help": "After nobody is seen this long, it starts looking around (the turkey also wanders and pecks; the snowman hops about, catches snowflakes and shivers)."},
     {"key": "idleUpMost", "group": "Movement", "label": "Idle: how far up it glances", "kind": "range",
      "min": 0, "max": 0.8, "step": 0.01},
     {"key": "idleDownMost", "group": "Movement", "label": "Idle: how far down it glances", "kind": "range",
@@ -82,7 +88,7 @@ SCHEMA = [
 
     # Talking (when the voice says a line)
     {"key": "talkAnim", "group": "Talking", "label": "Move while talking", "kind": "toggle",
-     "help": "Moves with the words: the eye's pupil and iris pulse, the turkey's beak opens and closes. "
+     "help": "Moves with the words: the eye's pupil and iris pulse, the turkey's beak and the snowman's mouth open and close. "
              "Cues add reactions: whispers narrow the eyes, laughs make it jiggle, sarcastic lines end in an eye roll."},
     {"key": "talkDelay", "group": "Talking", "label": "Sync delay (seconds)", "kind": "range",
      "min": 0, "max": 1.5, "step": 0.05,
@@ -90,7 +96,7 @@ SCHEMA = [
              "Use \"Test yard speaker\" on the Live tab to check."},
     {"key": "talkPulse", "group": "Talking", "label": "Pulse strength", "kind": "range",
      "min": 0, "max": 1, "step": 0.05,
-     "help": "How strongly it moves with each syllable (the eye's pupil and iris, the turkey's beak)."},
+     "help": "How strongly it moves with each syllable (the eye's pupil and iris, the turkey's beak, the snowman's mouth)."},
     {"key": "talkJiggle", "group": "Talking", "label": "Laugh jiggle", "kind": "range",
      "min": 0, "max": 1, "step": 0.05,
      "help": "How much it shakes on lines with a laugh or cackle. 0 = no shaking."},

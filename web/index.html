@@ -41,7 +41,8 @@
 // ---------------------------------------------------------------------------
 const C = Object.assign({
   irisHue: 22, hueDrift: true, hueFrom: 0, hueTo: 45, hueCycleMinutes: 10,
-  character: 'eye', turkeyWalk: 0.2, turkeySize: 1.9, turkeyFeet: 0.97, irisSize: 0.42, pupilSize: 0.40, scleraBrightness: 0.75, veins: true,
+  character: 'eye', turkeyWalk: 0.2, turkeySize: 1.9, turkeyFeet: 0.97,
+  snowmanWalk: 0.2, snowmanSize: 1.5, snowmanFeet: 0.85, irisSize: 0.42, pupilSize: 0.40, scleraBrightness: 0.75, veins: true,
   eyeScale: 0.96, eyeShiftX: 0, eyeShiftY: 0,
   maxTravel: 0.45, smoothing: 5, idleAfterSec: 2.5, idleUpMost: 0.4, idleDownMost: 0.05, blinkMinSec: 2.5, blinkMaxSec: 7,
   moods: true, drowsySec: 6,
@@ -55,7 +56,7 @@ const BASE = { ...C };   // config.js values; settings from the phone page go on
 // Settings changed on the phone page. Most take effect on the next frame; ones
 // that change the pre-drawn images (size, position, look) rebuild them, at most
 // a few times a second so dragging a slider stays smooth on the Pi.
-const REDRAW_KEYS = ['character', 'turkeySize', 'eyeScale', 'eyeShiftX', 'eyeShiftY', 'irisSize', 'scleraBrightness', 'veins'];
+const REDRAW_KEYS = ['character', 'turkeySize', 'snowmanSize', 'eyeScale', 'eyeShiftX', 'eyeShiftY', 'irisSize', 'scleraBrightness', 'veins'];
 let rebuildTimer = null;
 function applySettings(values) {
   const next = { ...BASE, ...values };
@@ -109,6 +110,7 @@ function resize() {
   vignette.addColorStop(1, 'rgba(0,0,0,0.9)');
   if (C.character === 'sauron') makeSauron();
   if (C.character === 'turkey') makeTurkey();
+  if (C.character === 'snowman') makeSnowman();
 }
 
 function makeSclera() {
@@ -597,7 +599,7 @@ function drawTurkeyFan(now, L, spread, n, texs) {
 }
 
 // One big cartoon eye, in head units. px, py = where the pupil has moved to.
-function drawTurkeyEye(ex, ey, rx, ry, px, py, upper, lower) {
+function drawTurkeyEye(ex, ey, rx, ry, px, py, upper, lower, lid = TK_HEAD) {
   const lw = 0.012;
   ctx.save();
   ctx.beginPath(); ctx.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2);
@@ -611,7 +613,7 @@ function drawTurkeyEye(ex, ey, rx, ry, px, py, upper, lower) {
   ctx.beginPath(); ctx.arc(x + pr * 0.35, y + pr * 0.35, pr * 0.14, 0, Math.PI * 2); ctx.fill();
   // eyelids: skin coming down from the top and up from the bottom
   const top = upper * ry * 1.2, bottom = lower * ry * 0.85;
-  ctx.fillStyle = TK_HEAD;
+  ctx.fillStyle = lid;
   if (top > 0) ctx.fillRect(ex - rx, ey - ry, rx * 2, top);
   if (bottom > 0) ctx.fillRect(ex - rx, ey + ry - bottom, rx * 2, bottom);
   ctx.restore();
@@ -749,6 +751,299 @@ function drawTurkey(now, narrow) {
   tkInk(TK_BEAK, hl);
   ctx.restore();
 
+  ctx.fillStyle = vignette;
+  ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Snowman style (character "snowman"): a chubby cartoon snowman in the snow, in a flat
+// sticker style: solid colors, thick brown outlines, a flat shadow down one side.
+// Like the turkey it watches people, leans in toward them and hops along beside them,
+// waves a mitten when someone shows up, and talks. With nobody around it hops about,
+// looks up to catch snowflakes, or shivers. Snow falls behind and in front of it.
+// Sizes are in SU (R times the snowman size setting); where it stands and hops is in R.
+// ---------------------------------------------------------------------------
+const SM_LINE = '#5b3120', SM_LW = 0.02;            // outline color, and its width in SU
+const SM_SNOW = '#fffaf2', SM_SHADE = '#eadfd2';    // snow, and its shadow side
+const SM_RED = '#e63a2e', SM_RED_SHADE = '#c42d24', SM_MITTEN = '#8b4a2b', SM_MITTEN_SHADE = '#713a20';
+const SM_CARROT = '#f08a2c', SM_CHEEK = '#f6a184', SM_DARK = '#4a2418';
+const SM_WAVE_MS = 1800, SM_SKY_MS = 2600, SM_SHIVER_MS = 1100;
+let SU = 0;   // the snowman's own size unit: R times the snowman size setting
+let smGlow = null, smFlakeTex = null;
+let smFlakes = [];
+const sm = {
+  x: 0, vel: 0, goal: 0, phase: 0, hop: 0, lean: 0,   // x, vel, goal in R; phase = hop cycle
+  nextWander: 0, waveStart: -1e9, skyStart: -1e9, shiverStart: -1e9, watching: false,
+  waveSide: 1, noseDir: 1,
+  sway: 0, swayVel: 0, lastHx: 0,                     // scarf tail and hat tip pendulum
+  head: { x: 0, y: 0, tilt: 0, zoom: 1, mouth: 0, up: 0, lift: 0 },
+  arms: [0, 0],                                       // extra raise for each arm (radians)
+};
+
+function makeSnowman() {
+  SU = R * C.snowmanSize;
+  // A cool, moonlit glow behind it
+  smGlow = ctx.createRadialGradient(cx, cy - R * 0.1, R * 0.05, cx, cy, R);
+  smGlow.addColorStop(0, 'rgba(70,120,200,0.55)');
+  smGlow.addColorStop(0.6, 'rgba(25,50,110,0.45)');
+  smGlow.addColorStop(1, 'rgba(5,10,30,0.3)');
+  smFlakeTex = makeSoftDot(32, [[0, 'rgba(255,255,255,1)'], [0.45, 'rgba(255,255,255,0.8)'], [1, 'rgba(255,255,255,0)']]);
+  if (!smFlakes.length) {
+    for (let i = 0; i < 45; i++) {
+      smFlakes.push({ x: rand(-1, 1), y: rand(-1.1, 1.1), r: rand(0.008, 0.024), fall: rand(0.05, 0.13),
+                      p: rand(0, 6.3), front: i % 3 === 0 });
+    }
+  }
+}
+
+const smBodyReady = () => !!smGlow;   // (just switched on: the eye shows until the snowman is drawn)
+
+function updateSnowman(now, dt, tracking) {
+  // Like the turkey, the snowman never naps
+  if (mood === 'drowsy' || mood === 'asleep') setMood('awake', now);
+  const watching = tracking || manualAim;
+  const range = C.snowmanWalk;
+  if (watching && !sm.watching) {   // someone's here: wave!
+    sm.waveStart = now; sm.skyStart = sm.shiverStart = -1e9;
+    sm.waveSide = target.x < 0 ? -1 : 1;   // the arm on their side
+  }
+  sm.watching = watching;
+
+  // Where to hop: along beside the person (once they've gone a fair way), or with
+  // nobody around, now and then somewhere new, a look up at the snow, or a shiver.
+  if (watching) {
+    const want = clamp(look.x, -1, 1) * range;
+    if (Math.abs(want - sm.goal) > range * 0.35) sm.goal = want;
+  } else if (now >= sm.nextWander && mood === 'awake' && !override) {
+    sm.nextWander = now + rand(3, 8) * 1000;
+    const r = Math.random();
+    if (r < 0.4) sm.goal = rand(-range, range);
+    else if (r < 0.65) { sm.skyStart = now; sm.goal = sm.x; }
+    else if (r < 0.85) sm.shiverStart = now;
+  }
+  sm.goal = clamp(sm.goal, -range, range);
+  const sky = now - sm.skyStart < SM_SKY_MS ? Math.sin(Math.PI * (now - sm.skyStart) / SM_SKY_MS) : 0;
+  const diff = sm.goal - sm.x;
+  const speed = sky > 0 ? 0 : Math.sign(diff) * Math.min(0.15, Math.abs(diff) * 2.5);
+  sm.vel += (speed - sm.vel) * (1 - Math.exp(-dt * 6));
+  sm.x += sm.vel * dt;
+  // Hops: one per 0.06 R travelled, but finish the hop in the air before settling
+  const moving = Math.abs(sm.vel) > 0.01;
+  if (moving || Math.sin(sm.phase) > 0.05) sm.phase += Math.max(Math.abs(sm.vel) / 0.06, moving ? 0 : 1.5) * dt * Math.PI;
+  sm.hop = now < snapUntil ? Math.sin((snapUntil - now) / 500 * Math.PI) * 0.08 : 0;   // startled jump
+
+  // Arms: one waves at visitors, both go up when startled, they bob along when talking
+  const wp = (now - sm.waveStart) / SM_WAVE_MS;
+  const wave = wp >= 0 && wp < 1 ? Math.sin(Math.PI / 2 * Math.min(1, wp * 5)) * (1 - Math.max(0, wp - 0.8) / 0.2) : 0;
+  const shp = (now - sm.shiverStart) / SM_SHIVER_MS;
+  const shiver = shp >= 0 && shp < 1 ? Math.sin(Math.PI * shp) : 0;
+  for (const [i, s] of [[0, -1], [1, 1]]) {
+    let raise = sm.hop * 12 + talkLevel * C.talkPulse * 0.25 * Math.sin(now / 160 + i * 2) + Math.sin(sm.phase) * 0.15;
+    if (s === sm.waveSide && wave > 0) raise += wave * (0.4 + Math.sin(now / 110) * 0.32);
+    raise += shiver * Math.sin(now / 30 + i) * 0.08;
+    sm.arms[i] += (raise - sm.arms[i]) * (1 - Math.exp(-dt * 14));
+  }
+
+  // Head: turns toward where it's looking, tips back to catch snowflakes, shakes
+  // when shivering or laughing. Watching someone, it leans in like the turkey.
+  let shake = shiver * Math.sin(now / 28) * 0.6;
+  if (talking('laugh')) shake += Math.sin(now / 45) * 0.5 * C.talkJiggle * (0.4 + talkLevel);
+  sm.lean += ((watching ? 1 : 0) - sm.lean) * (1 - Math.exp(-dt * 3));
+  const lean = sm.lean, down = clamp(look.y + 0.4, 0, 1.2);
+  const hx = look.x * (0.04 + 0.05 * lean) + shake * 0.02;
+  if (Math.abs(look.x) > 0.12) sm.noseDir += (Math.sign(look.x) - sm.noseDir) * (1 - Math.exp(-dt * 8));
+  sm.head = { x: hx, y: look.y * (0.03 + 0.07 * lean) + 0.05 * lean * down - sky * 0.03,
+              tilt: look.x * (0.08 + 0.08 * lean) + shake * 0.12 - sky * 0.15,
+              zoom: 1 + 0.15 * lean * down, up: sky,
+              lift: clamp(sm.hop * 10 + wave * 0.5, 0, 1),   // the hat pops up when surprised or waving
+              mouth: Math.min(1, Math.max(talkLevel * C.talkPulse, sky * 0.7)) };
+  // Scarf tail and pompom swing like a pendulum when it moves
+  const hv = (hx + sm.x * 0.6 - sm.lastHx) / Math.max(dt, 1e-3);
+  sm.lastHx = hx + sm.x * 0.6;
+  sm.swayVel += (-sm.sway * 60 - sm.swayVel * 4 - hv * 25 - Math.cos(sm.phase) * 3 * (moving ? 1 : 0)) * dt;
+  sm.sway = clamp(sm.sway + sm.swayVel * dt, -0.9, 0.9);
+
+  // Snow keeps falling, drifting a little side to side
+  for (const f of smFlakes) {
+    f.y += f.fall * dt;
+    if (f.y > 1.1) { f.y = -1.1; f.x = rand(-1, 1); }
+  }
+}
+
+function drawSnowFlakes(now, front) {
+  for (const f of smFlakes) {
+    if (f.front !== front) continue;
+    const s = f.r * R * (front ? 1.4 : 1);
+    const x = cx + (f.x + Math.sin(now / 1700 + f.p) * 0.04) * R, y = cy + f.y * R;
+    ctx.globalAlpha = front ? 0.95 : 0.6;
+    ctx.drawImage(smFlakeTex, x - s, y - s, s * 2, s * 2);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Fill a shape flat, with a flat shadow along its lower right (the same shape,
+// shifted up-left, covers the rest), then outline it. Coordinates in SU.
+function smShape(path, fill, shade, sx = 0.05, sy = 0.03) {
+  ctx.save();
+  ctx.clip(path);
+  ctx.fillStyle = shade; ctx.fill(path);
+  ctx.translate(-sx, -sy);
+  ctx.fillStyle = fill; ctx.fill(path);
+  ctx.restore();
+  ctx.strokeStyle = SM_LINE; ctx.lineWidth = SM_LW; ctx.stroke(path);
+}
+
+function drawSnowman(now, narrow) {
+  const u = SU, h = sm.head, lw = SM_LW * u;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+  ctx.fillStyle = smGlow;
+  ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  drawSnowFlakes(now, false);
+
+  const gx = cx + sm.x * R, gy = cy + C.snowmanFeet * R;   // the ground under it
+  // A snowy hill to stand on
+  ctx.beginPath(); ctx.ellipse(cx, gy + R * 0.42, R * 1.5, R * 0.46, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#e4ecf6'; ctx.fill();
+  ctx.strokeStyle = SM_LINE; ctx.lineWidth = lw; ctx.stroke();
+
+  // Hopping: up in the air, squashed on landing, stretched in the air
+  const walk = clamp(Math.abs(sm.vel) / 0.06, 0, 1), dir = Math.sign(sm.vel);
+  const air = Math.max(0, Math.sin(sm.phase));
+  const lift = air * 0.07 + sm.hop;   // in SU
+  const land = Math.max(0, -Math.sin(sm.phase)) + (1 - air) * 0.3 * walk;
+  const bend = sm.lean * clamp(look.y + 0.4, 0, 1.2);
+  const squash = 1 + 0.02 * Math.sin(now / 700) + 0.06 * air - 0.07 * land * walk - 0.05 * bend;
+  const rock = dir * walk * 0.06 * (air - 0.3) + clamp(look.x, -1, 1) * 0.07 * sm.lean;
+
+  ctx.fillStyle = 'rgba(40,70,130,0.35)';
+  ctx.beginPath(); ctx.ellipse(gx, gy + u * 0.005, u * 0.32 * (1 - lift * 2.5), u * 0.04, 0, 0, Math.PI * 2); ctx.fill();
+
+  // Everything from here is drawn in SU, with the ground under its middle at 0, 0
+  ctx.translate(gx, gy - lift * u);
+  ctx.rotate(rock);
+  ctx.scale(u, u);
+
+  // Body: a squat pear, wider at the bottom, with two buttons
+  ctx.save();
+  ctx.scale(1 / squash, squash);
+  const body = new Path2D();
+  body.moveTo(0, -0.54);
+  body.bezierCurveTo(0.22, -0.54, 0.35, -0.34, 0.34, -0.15);
+  body.bezierCurveTo(0.33, -0.02, 0.2, 0, 0, 0);
+  body.bezierCurveTo(-0.2, 0, -0.33, -0.02, -0.34, -0.15);
+  body.bezierCurveTo(-0.35, -0.34, -0.22, -0.54, 0, -0.54);
+  smShape(body, SM_SNOW, SM_SHADE, 0.06, 0.03);
+  ctx.fillStyle = SM_DARK;
+  for (const y of [-0.3, -0.16]) { ctx.beginPath(); ctx.arc(0, y, 0.03, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+
+  // Mitten hands at its sides: one waves at visitors, both go up when startled
+  for (const [i, s] of [[0, -1], [1, 1]]) {
+    ctx.save();
+    ctx.translate(s * 0.31, -0.27 * squash);
+    ctx.scale(s, 1);
+    ctx.rotate(0.35 - sm.arms[i] * 1.6);
+    ctx.beginPath(); ctx.ellipse(0.075, -0.05, 0.026, 0.032, -0.5, 0, Math.PI * 2);   // thumb
+    ctx.fillStyle = SM_MITTEN; ctx.fill(); ctx.strokeStyle = SM_LINE; ctx.lineWidth = SM_LW; ctx.stroke();
+    const mitt = new Path2D(); mitt.ellipse(0.1, 0.0, 0.058, 0.062, 0, 0, Math.PI * 2);
+    smShape(mitt, SM_MITTEN, SM_MITTEN_SHADE, 0.02, 0.02);
+    const cuff = new Path2D(); cuff.roundRect(0.0, -0.05, 0.065, 0.1, 0.022);
+    smShape(cuff, SM_RED, SM_RED_SHADE, 0.015, 0.02);
+    ctx.restore();
+  }
+
+  // Head: big and round, sitting on the body (with the hat on top)
+  const neckX = h.x * 0.5;
+  ctx.save();
+  ctx.translate(h.x, -0.74 + h.y * 0.8 - (squash - 1) * 0.5);
+  ctx.rotate(h.tilt);
+  ctx.scale(h.zoom, h.zoom);
+  const head = new Path2D(); head.ellipse(0, 0, 0.29, 0.245, 0, 0, Math.PI * 2);
+  smShape(head, SM_SNOW, SM_SHADE, 0.05, 0.03);
+  // Rosy cheeks
+  ctx.fillStyle = SM_CHEEK;
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * 0.17, 0.065, 0.045, 0, Math.PI * 2); ctx.fill(); }
+  // Dot eyes: they follow people and look up at the snow; blinks and dozes squash them
+  // into happy little arcs
+  const open = 1 - Math.max(lids.upper, blink, narrow);
+  const px = look.x * 0.03, py = clamp(look.y - h.up * 1.5, -1, 1) * 0.025;
+  ctx.fillStyle = SM_DARK; ctx.strokeStyle = SM_DARK; ctx.lineWidth = SM_LW;
+  for (const s of [-1, 1]) {
+    const ex = s * 0.1 + px, ey = 0.0 + py;
+    if (open > 0.3) { ctx.beginPath(); ctx.ellipse(ex, ey, 0.024, 0.033 * open, 0, 0, Math.PI * 2); ctx.fill(); }
+    else { ctx.beginPath(); ctx.arc(ex, ey + 0.015, 0.025, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); }
+  }
+  // Mouth: a little smile that opens on each syllable (and to catch snowflakes)
+  const o = h.mouth;
+  if (o > 0.05) {
+    ctx.beginPath(); ctx.moveTo(-0.05, 0.1);
+    ctx.quadraticCurveTo(0, 0.12 + 0.09 * o, 0.05, 0.1);
+    ctx.quadraticCurveTo(0, 0.11, -0.05, 0.1);
+    ctx.fillStyle = '#8a2a22'; ctx.fill();
+    ctx.strokeStyle = SM_LINE; ctx.lineWidth = SM_LW; ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.moveTo(-0.045, 0.1); ctx.quadraticCurveTo(0, 0.14, 0.045, 0.1);
+    ctx.strokeStyle = SM_LINE; ctx.lineWidth = SM_LW; ctx.stroke();
+  }
+  // Little carrot nose, pointing the way it's looking
+  ctx.save();
+  ctx.translate(0, 0.045);
+  ctx.scale(Math.sign(sm.noseDir || 1) * Math.max(0.45, Math.abs(sm.noseDir)), 1);
+  const nose = new Path2D();
+  nose.moveTo(-0.035, -0.005);
+  nose.bezierCurveTo(-0.035, -0.035, 0.0, -0.035, 0.02, -0.025);
+  nose.quadraticCurveTo(0.06, -0.012, 0.08, 0.01);
+  nose.quadraticCurveTo(0.06, 0.025, 0.02, 0.025);
+  nose.bezierCurveTo(-0.01, 0.028, -0.035, 0.022, -0.035, -0.005);
+  smShape(nose, SM_CARROT, '#d86f1a', 0.0, 0.015);
+  ctx.restore();
+
+  // Santa hat: a floppy red cone that swings, a white pompom, a fur band
+  ctx.save();
+  ctx.translate(0, -0.03 * h.lift);
+  const sw = sm.sway * 0.06;
+  const cone = new Path2D();
+  cone.moveTo(-0.25, -0.16);
+  cone.bezierCurveTo(-0.25, -0.36, -0.12, -0.46, 0.03, -0.45);
+  cone.bezierCurveTo(0.17, -0.45, 0.27 + sw, -0.39, 0.31 + sw, -0.3);
+  cone.lineTo(0.25 + sw * 0.5, -0.25);
+  cone.bezierCurveTo(0.22, -0.3, 0.2, -0.24, 0.23, -0.16);
+  cone.closePath();
+  smShape(cone, SM_RED, SM_RED_SHADE, 0.05, 0.02);
+  const pom = new Path2D(); pom.arc(0.32 + sw, -0.29, 0.065, 0, Math.PI * 2);
+  smShape(pom, SM_SNOW, SM_SHADE, 0.025, 0.02);
+  const band = new Path2D(); band.roundRect(-0.3, -0.24, 0.6, 0.11, 0.055);
+  smShape(band, SM_SNOW, SM_SHADE, 0.04, 0.03);
+  ctx.restore();
+  ctx.restore();
+
+  // Red scarf around the neck, its tail hanging down one side and swinging
+  ctx.save();
+  ctx.translate(neckX, -(squash - 1) * 0.5);
+  ctx.save();
+  ctx.translate(0.13, -0.46);
+  ctx.rotate(0.06 + sm.sway * 0.5);
+  const tail = new Path2D(); tail.roundRect(-0.05, 0, 0.1, 0.21, 0.02);
+  smShape(tail, SM_RED, SM_RED_SHADE, 0.03, 0.0);
+  ctx.beginPath();
+  for (const x of [-0.025, 0, 0.025]) { ctx.moveTo(x, 0.16); ctx.lineTo(x, 0.21); }
+  ctx.strokeStyle = SM_LINE; ctx.lineWidth = SM_LW * 0.8; ctx.stroke();
+  ctx.restore();
+  const scarf = new Path2D();
+  scarf.moveTo(-0.27, -0.545);
+  scarf.quadraticCurveTo(0, -0.48, 0.27, -0.545);
+  scarf.quadraticCurveTo(0.33, -0.495, 0.28, -0.44);
+  scarf.quadraticCurveTo(0, -0.37, -0.28, -0.44);
+  scarf.quadraticCurveTo(-0.33, -0.495, -0.27, -0.545);
+  scarf.closePath();
+  smShape(scarf, SM_RED, SM_RED_SHADE, 0.05, 0.025);
+  ctx.restore();
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  drawSnowFlakes(now, true);
   ctx.fillStyle = vignette;
   ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
   ctx.restore();
@@ -1022,6 +1317,11 @@ function draw() {
     if (C.showGuide) drawGuide();
     return;
   }
+  if (C.character === 'snowman' && smBodyReady()) {
+    drawSnowman(performance.now(), narrow);
+    if (C.showGuide) drawGuide();
+    return;
+  }
   if (C.character === 'sauron' && fireFrames) {
     // Lidless: how "shut" it would be sets how low the fire burns and how thin the slit gets
     drawSauron(performance.now(), ox, oy, squash, ang, Math.max(lids.upper, narrow));
@@ -1133,7 +1433,7 @@ function updateHud(now) {
     `mood:      ${mood}${manualAim ? ' (phone aiming)' : ''}\n` +
     `look:      ${look.x.toFixed(2)}, ${look.y.toFixed(2)}\n` +
     `last msg:  ${lastMsg ? JSON.stringify(lastMsg) : '-'}\n` +
-    `iris hue:  ${C.character === 'turkey' ? `- (turkey at ${tk.x.toFixed(2)})` : C.character === 'sauron' ? '- (Eye of Sauron)' : Math.round(currentHue(now))}\n` +
+    `iris hue:  ${C.character === 'turkey' ? `- (turkey at ${tk.x.toFixed(2)})` : C.character === 'snowman' ? `- (snowman at ${sm.x.toFixed(2)})` : C.character === 'sauron' ? '- (Eye of Sauron)' : Math.round(currentHue(now))}\n` +
     `fps:       ${fps}\n` +
     `keys: D=debug  B=blink  F=fullscreen\n` +
     `      S=sleep  W=startle  R=eye roll  T=double-take`;
@@ -1169,7 +1469,7 @@ const talking = cue => talk && talk.cues.includes(cue) && performance.now() >= t
 // Trigger a reaction on demand (test buttons, phone page, or keyboard).
 function react(action) {
   const now = performance.now();
-  if (action === 'sleep' && C.character !== 'turkey') fallAsleep(now, 20);   // the turkey never naps
+  if (action === 'sleep' && C.character !== 'turkey' && C.character !== 'snowman') fallAsleep(now, 20);   // they never nap
   if (action === 'startle') startle(now);
   if (action === 'roll') startEyeRoll(now);
   if (action === 'doubletake') startDoubleTake(now);
@@ -1202,6 +1502,7 @@ function frame(now) {
   updateTalk(now, dt);
   tracking = updateLook(now, dt);
   if (C.character === 'turkey') updateTurkey(now, dt, tracking);
+  if (C.character === 'snowman') updateSnowman(now, dt, tracking);
   draw();
   updateHud(now);
 }

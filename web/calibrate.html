@@ -775,7 +775,7 @@ $('spots').onclick = e => { const i = e.target.dataset.i; if (i !== undefined) s
 // under Settings → Look & movement, showing only what applies to the chosen character.
 // Anything not changed shows its default from config.js.
 const DEFAULTS = window.EYE_CONFIG || {};
-const CHARACTER_EMOJI = { eye: '👁️', sauron: '🔥', turkey: '🦃' };
+const CHARACTER_EMOJI = { eye: '👁️', sauron: '🔥', turkey: '🦃', snowman: '⛄' };
 let schema = null, overrides = {}, dragging = null;
 const sendTimers = {};
 const decimals = step => (String(step).split('.')[1] || '').length;

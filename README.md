@@ -11,7 +11,9 @@ and **records a short clip of each visit** with what it said.
 
 After Halloween, a tap on the phone page swaps the eye for **a cartoon turkey** that
 watches people, leans in toward them, waddles along beside them and fans its tail (it
-never naps the way the eye does). There's also a fiery **Eye of Sauron**.
+never naps the way the eye does). For winter there's **a cartoon snowman** in falling snow
+that hops along beside people, waves when they show up, and catches snowflakes on its
+tongue when nobody's around. There's also a fiery **Eye of Sauron**.
 
 <p align="center">
   <img src="docs/house-at-dusk.jpg" alt="The eye glowing green in a round upstairs window at dusk" width="520">
@@ -217,11 +219,12 @@ Open `http://<tracker-computer-ip>:8085/calibrate`:
     where people are too small for a good joke).
   - **Recording** (green): a clip is only saved if they entered one (leave out the road).
   - *Detection sensitivity*: how sure the camera must be that something is a person.
-- **Settings:** who's in the window (the giant eye, the Eye of Sauron, or a cartoon turkey
-  that watches people, walks along beside them and fans its tail) and which voice talks; then
+- **Settings:** who's in the window (the giant eye, the Eye of Sauron, a cartoon turkey
+  that watches people, walks along beside them and fans its tail, or a cartoon snowman that
+  hops along beside them and waves) and which voice talks; then
   look and movement (position and size, with an alignment guide; look; color; movement;
   blinking; moods; how it moves while talking), showing only what applies to the chosen
-  character (the turkey adds its own size, where its feet are, and how far it walks); the voice (lines, Claude model, when to talk, cost limit) and recordings.
+  character (the turkey and snowman add their own size, where they stand, and how far they walk or hop); the voice (lines, Claude model, when to talk, cost limit) and recordings.
   Changes take effect instantly and are saved.
 - **Recordings:** watch, save or delete clips; filter to people who *stopped to look*.
 - **Aim:** stand in the yard, drag the eye until it looks right at you, and tap
@@ -254,7 +257,9 @@ slow anything down and uses the same single camera connection.
 - **Bars across the window.** Ours has a cross through the middle, which hid the
   turkey's face. Making the turkey bigger than the window (*Turkey size* around 1.9, cropped
   by the frame) with its feet near the bottom (*Where its feet are* around 0.97) puts its
-  face up in the top half, clear of the bars.
+  face up in the top half, clear of the bars. The snowman's big hat needs more headroom,
+  so it starts smaller and higher (*Snowman size* 1.5, *Where it stands* 0.85); raise both
+  to push its face higher if you don't mind the hat being cropped.
 
   <img src="docs/tv-mount.jpg" alt="Back of the TV hung in a closet with two wood strips and cord" width="300">
 
