@@ -238,8 +238,8 @@ class Recorder:
     # ---- Making the clip ----
     async def save_later(self, v):
         self.saving.append(v)
-        await asyncio.sleep(AFTER + PIECE_SECONDS)   # let the last pieces finish writing
         try:
+            await asyncio.sleep(AFTER + PIECE_SECONDS)   # let the last pieces finish writing
             clip = await asyncio.to_thread(self.save, v)
             if clip:
                 print(f"Recordings: saved {clip['file']}" + (" (stopped to look)" if clip["stopped"] else ""))
